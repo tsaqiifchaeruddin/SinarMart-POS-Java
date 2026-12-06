@@ -1,0 +1,21 @@
+# Build output
+target/
+**/target/
+*.class
+*.log
+
+# Runtime data (jangan commit database lokal, struk, outbox)
+data/
+receipts/
+outbox/
+logs/
+
+# IDE
+.idea/
+*.iml
+nbproject/private/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
