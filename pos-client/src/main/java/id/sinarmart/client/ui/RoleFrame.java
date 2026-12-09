@@ -169,7 +169,7 @@ public abstract class RoleFrame extends JFrame {
         footer.setOpaque(false);
         footer.setLayout(new BoxLayout(footer, BoxLayout.Y_AXIS));
         footer.setBorder(BorderFactory.createEmptyBorder(0, 14, 18, 14));
-        JLabel app = new JLabel("Sinar Mart POS 1.0");
+        JLabel app = new JLabel("Sinar Mart POS 1.1");
         app.setFont(Theme.FONT_SMALL);
         app.setForeground(Theme.MUTED);
         footer.add(app);

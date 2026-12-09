@@ -28,4 +28,8 @@ public final class Ids {
     public static String penerimaan(LocalDate date, long sequence) {
         return "RCV-" + TimeUtil.TOKEN_DATE.format(date) + "-" + String.format("%04d", sequence);
     }
+
+    public static String returPemasok(LocalDate date, long sequence) {
+        return "RTP-" + TimeUtil.TOKEN_DATE.format(date) + "-" + String.format("%04d", sequence);
+    }
 }

@@ -83,7 +83,8 @@ public class BarangDialog extends JDialog {
         wrapper.add(aktif, gbc);
         gbc.gridy = y + 1;
         JLabel info = new JLabel("<html>Admin Gudang wajib harga jual &gt; harga beli.<br>"
-                + "Pemilik boleh harga jual di bawah harga beli dengan alasan.</html>");
+                + "Pemilik boleh harga jual di bawah harga beli dengan alasan.<br>"
+                + "Barcode opsional, tetapi jika diisi harus unik untuk satu barang.</html>");
         info.setFont(Theme.FONT_SMALL);
         info.setForeground(Theme.MUTED);
         wrapper.add(info, gbc);

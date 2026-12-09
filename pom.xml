@@ -6,7 +6,7 @@
 
     <groupId>id.sinarmart</groupId>
     <artifactId>sinarmart-pos</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>pom</packaging>
     <name>Sinar Mart POS</name>
     <description>Aplikasi kasir desktop Java Swing - Toko Sinar Mart</description>

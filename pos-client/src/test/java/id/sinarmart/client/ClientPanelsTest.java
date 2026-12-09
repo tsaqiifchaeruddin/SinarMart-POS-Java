@@ -15,6 +15,7 @@ import id.sinarmart.client.ui.owner.LaporanPanel;
 import id.sinarmart.client.ui.owner.PengaturanPanel;
 import id.sinarmart.client.ui.owner.PenggunaPanel;
 import id.sinarmart.client.ui.owner.ReturApprovalPanel;
+import id.sinarmart.client.ui.owner.RiwayatShiftPanel;
 import id.sinarmart.common.util.AppConfig;
 import id.sinarmart.core.model.Session;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +85,7 @@ class ClientPanelsTest {
         assertNotNull(new PengadaanPanel(ctx, owner, true));
         assertNotNull(new ReturApprovalPanel(ctx, owner));
         assertNotNull(new LaporanPanel(ctx));
+        assertNotNull(new RiwayatShiftPanel(ctx, owner));
         assertNotNull(new PenggunaPanel(ctx, owner));
         assertNotNull(new PengaturanPanel(ctx, owner));
         assertNotNull(new AuditPanel(ctx));

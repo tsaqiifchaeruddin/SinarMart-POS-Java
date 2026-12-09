@@ -274,10 +274,37 @@ public final class Schema {
                 qty_faktur INTEGER NOT NULL,
                 qty_baik INTEGER NOT NULL,
                 qty_rusak INTEGER NOT NULL,
+                qty_diganti INTEGER NOT NULL DEFAULT 0,
                 harga_beli INTEGER NOT NULL,
                 FOREIGN KEY (penerimaan_id) REFERENCES penerimaan_barang(id) ON DELETE CASCADE,
                 FOREIGN KEY (barang_id) REFERENCES barang(id)
             );
+
+            CREATE TABLE IF NOT EXISTS retur_pemasok (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nomor TEXT NOT NULL UNIQUE,
+                penerimaan_id INTEGER NOT NULL,
+                detail_penerimaan_id INTEGER NOT NULL,
+                pemasok_id INTEGER NOT NULL,
+                barang_id INTEGER NOT NULL,
+                kode_barang TEXT NOT NULL,
+                nama_barang TEXT NOT NULL,
+                qty INTEGER NOT NULL,
+                harga_beli INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                alasan TEXT,
+                waktu TEXT NOT NULL,
+                diterima_oleh TEXT,
+                waktu_diterima TEXT,
+                catatan TEXT,
+                FOREIGN KEY (penerimaan_id) REFERENCES penerimaan_barang(id) ON DELETE CASCADE,
+                FOREIGN KEY (detail_penerimaan_id) REFERENCES detail_penerimaan(id) ON DELETE CASCADE,
+                FOREIGN KEY (pemasok_id) REFERENCES pemasok(id),
+                FOREIGN KEY (barang_id) REFERENCES barang(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_retur_pemasok_status ON retur_pemasok(status);
+            CREATE INDEX IF NOT EXISTS idx_retur_pemasok_penerimaan ON retur_pemasok(penerimaan_id);
 
             CREATE TABLE IF NOT EXISTS pembayaran_pemasok (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

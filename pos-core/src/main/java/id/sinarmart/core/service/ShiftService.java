@@ -130,6 +130,32 @@ public class ShiftService {
         return db.read(connection -> repo.findByDate(connection, TimeUtil.startOfDay(date), TimeUtil.endOfDay(date)));
     }
 
+    /** Riwayat semua shift kasir untuk Pemilik, lengkap dengan total keuangan terbaru. */
+    public List<Shift> riwayatShift(Session session, LocalDate mulai, LocalDate selesai) {
+        auth.require(session, Role.PEMILIK);
+        if (mulai == null || selesai == null || selesai.isBefore(mulai)) {
+            throw new ValidationException("Rentang tanggal riwayat shift tidak valid.");
+        }
+        return db.inTransaction(connection -> {
+            List<Shift> shifts = repo.findByDate(connection, TimeUtil.startOfDay(mulai), TimeUtil.endOfDay(selesai));
+            for (Shift shift : shifts) {
+                isiTotal(connection, shift);
+            }
+            return shifts;
+        });
+    }
+
+    /** Detail satu shift untuk Pemilik, termasuk total kas dan transaksi terkini. */
+    public Shift detailShift(Session session, long shiftId) {
+        auth.require(session, Role.PEMILIK);
+        return db.inTransaction(connection -> {
+            Shift shift = repo.findById(connection, shiftId)
+                    .orElseThrow(() -> new ShiftException("Shift tidak ditemukan."));
+            isiTotal(connection, shift);
+            return shift;
+        });
+    }
+
     private void isiTotal(java.sql.Connection connection, Shift shift) throws java.sql.SQLException {
         ShiftRepository.ShiftTotals t = repo.totals(connection, shift.getId());
         shift.setTotalTunai(t.tunai);

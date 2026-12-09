@@ -80,7 +80,7 @@ public class PenerimaanDialog extends JDialog {
         row2.add(new JLabel("Catatan"));
         row2.add(catatan);
         top.add(row2);
-        JLabel hint = new JLabel("Jika qty baik berbeda dari faktur atau ada barang rusak, penerimaan menunggu persetujuan Pemilik.");
+        JLabel hint = new JLabel("Barang rusak tidak menambah stok dan otomatis masuk daftar Retur ke Pemasok. Kekurangan qty menunggu persetujuan Pemilik.");
         hint.setFont(Theme.FONT_SMALL);
         hint.setForeground(Theme.MUTED);
         top.add(hint);

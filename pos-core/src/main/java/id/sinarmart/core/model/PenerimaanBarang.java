@@ -25,7 +25,7 @@ public class PenerimaanBarang {
     }
 
     public boolean adaKetidaksesuaian() {
-        return details.stream().anyMatch(d -> d.getQtyBaik() != d.getQtyFaktur() || d.getQtyRusak() > 0);
+        return details.stream().anyMatch(d -> d.getQtyDiterima() != d.getQtyFaktur());
     }
 
     public long getId() { return id; }

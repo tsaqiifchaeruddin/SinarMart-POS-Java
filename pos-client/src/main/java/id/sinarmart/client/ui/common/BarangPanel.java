@@ -4,6 +4,7 @@ import id.sinarmart.client.AppContext;
 import id.sinarmart.client.ui.Refreshable;
 import id.sinarmart.client.ui.Theme;
 import id.sinarmart.client.ui.Ui;
+import id.sinarmart.common.model.Role;
 import id.sinarmart.common.model.StatusBarang;
 import id.sinarmart.common.util.Money;
 import id.sinarmart.core.model.Barang;
@@ -89,6 +90,11 @@ public class BarangPanel extends JPanel implements Refreshable {
         JButton refresh = Theme.secondary("Muat ulang");
         refresh.addActionListener(e -> refreshData());
         footer.add(ubah);
+        if (session.getPengguna().getRole() == Role.PEMILIK) {
+            JButton harga = Theme.secondary("Ubah Harga");
+            harga.addActionListener(e -> ubahHarga());
+            footer.add(harga);
+        }
         footer.add(aktif);
         footer.add(refresh);
         add(footer, BorderLayout.SOUTH);
@@ -114,6 +120,19 @@ public class BarangPanel extends JPanel implements Refreshable {
         if (dialog.isTersimpan()) {
             refreshData();
         }
+    }
+
+    private void ubahHarga() {
+        Barang barang = dipilih();
+        if (barang == null) {
+            Ui.error(this, "Pilih barang terlebih dahulu.");
+            return;
+        }
+        UbahHargaDialog dialog = new UbahHargaDialog(
+                javax.swing.SwingUtilities.getWindowAncestor(this), ctx, session, barang);
+        dialog.setVisible(true);
+        // Muat ulang juga saat batal agar perubahan sementara pada objek tidak tampil.
+        refreshData();
     }
 
     private void toggleAktif() {

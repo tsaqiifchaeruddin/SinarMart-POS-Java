@@ -9,10 +9,11 @@ public class DetailPenerimaan {
     private int qtyFaktur;
     private int qtyBaik;
     private int qtyRusak;
+    private int qtyDiganti;
     private long hargaBeli;
 
-    public int getQtyDiterima() { return qtyBaik; }
-    public long getSubtotal() { return hargaBeli * qtyBaik; }
+    public int getQtyDiterima() { return qtyBaik + qtyDiganti; }
+    public long getSubtotal() { return hargaBeli * getQtyDiterima(); }
     public long getId() { return id; }
     public void setId(long id) { this.id = id; }
     public long getPenerimaanId() { return penerimaanId; }
@@ -29,6 +30,8 @@ public class DetailPenerimaan {
     public void setQtyBaik(int qtyBaik) { this.qtyBaik = qtyBaik; }
     public int getQtyRusak() { return qtyRusak; }
     public void setQtyRusak(int qtyRusak) { this.qtyRusak = qtyRusak; }
+    public int getQtyDiganti() { return qtyDiganti; }
+    public void setQtyDiganti(int qtyDiganti) { this.qtyDiganti = qtyDiganti; }
     public long getHargaBeli() { return hargaBeli; }
     public void setHargaBeli(long hargaBeli) { this.hargaBeli = hargaBeli; }
 }

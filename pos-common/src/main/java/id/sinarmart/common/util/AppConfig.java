@@ -63,7 +63,7 @@ public final class AppConfig {
         properties.putIfAbsent("sync.intervalSeconds", "15");
         properties.putIfAbsent("sync.simulateResponseLoss", "false");
         properties.putIfAbsent("app.name", "Sinar Mart POS");
-        properties.putIfAbsent("app.version", "1.0.0");
+        properties.putIfAbsent("app.version", "1.1.0");
     }
 
     public String get(String key) {

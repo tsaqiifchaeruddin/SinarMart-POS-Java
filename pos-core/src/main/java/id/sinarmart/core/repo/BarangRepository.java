@@ -63,10 +63,21 @@ public class BarangRepository {
 
     public Optional<Barang> findByBarcode(Connection connection, String barcode) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT b.*, k.nama AS kategori_nama FROM barang b LEFT JOIN kategori k ON k.id=b.kategori_id WHERE b.barcode=?")) {
+                "SELECT b.*, k.nama AS kategori_nama FROM barang b LEFT JOIN kategori k ON k.id=b.kategori_id WHERE b.barcode=? LIMIT 1")) {
             ps.setString(1, barcode);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        }
+    }
+
+    public boolean existsBarcode(Connection connection, String barcode, long kecualiId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT 1 FROM barang WHERE barcode=? AND id<>? LIMIT 1")) {
+            ps.setString(1, barcode);
+            ps.setLong(2, kecualiId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
             }
         }
     }

@@ -91,7 +91,7 @@ public class LauncherFrame extends JFrame {
         serverLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         hero.add(serverLabel);
         hero.add(Box.createVerticalStrut(8));
-        JLabel version = new JLabel("Versi 1.0.0  |  " + TimeUtil.formatDate(TimeUtil.today()));
+        JLabel version = new JLabel("Versi 1.1.0  |  " + TimeUtil.formatDate(TimeUtil.today()));
         version.setForeground(new Color(134, 239, 172));
         version.setFont(Theme.FONT_SMALL);
         version.setAlignmentX(Component.LEFT_ALIGNMENT);

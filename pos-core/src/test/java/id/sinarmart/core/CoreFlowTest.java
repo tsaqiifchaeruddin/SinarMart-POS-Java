@@ -1,6 +1,7 @@
 package id.sinarmart.core;
 
 import id.sinarmart.common.dto.StrukData;
+import id.sinarmart.common.error.AccessDeniedException;
 import id.sinarmart.common.error.AuthException;
 import id.sinarmart.common.error.InsufficientStockException;
 import id.sinarmart.common.error.InvalidPaymentException;
@@ -11,6 +12,7 @@ import id.sinarmart.common.model.MetodePembayaran;
 import id.sinarmart.common.model.Role;
 import id.sinarmart.common.model.StatusPenerimaan;
 import id.sinarmart.common.model.StatusPesanan;
+import id.sinarmart.common.model.StatusReturPemasok;
 import id.sinarmart.common.model.TipePembayaranPemasok;
 import id.sinarmart.common.util.ReceiptFormatter;
 import id.sinarmart.common.util.TimeUtil;
@@ -22,6 +24,7 @@ import id.sinarmart.core.model.PenerimaanBarang;
 import id.sinarmart.core.model.PesananPembelian;
 import id.sinarmart.core.model.Retur;
 import id.sinarmart.core.model.Session;
+import id.sinarmart.core.model.Shift;
 import id.sinarmart.core.model.Transaksi;
 import id.sinarmart.core.model.Tunai;
 import id.sinarmart.core.repo.AuditRepository;
@@ -249,6 +252,47 @@ class CoreFlowTest {
     }
 
     @Test
+    void barcodeTidakBolehDipakaiLebihDariSatuBarang() {
+        long kategori = barangService.kategori().get(0).getId();
+        Barang pertama = new Barang("TST-BC-1", "Barang Barcode 1", 1_000, 2_000, 5, 1);
+        pertama.setKategoriId(kategori);
+        pertama.setBarcode("899000000001");
+        long idPertama = barangService.simpan(admin, pertama, null);
+
+        Barang kedua = new Barang("TST-BC-2", "Barang Barcode 2", 1_000, 2_000, 5, 1);
+        kedua.setKategoriId(kategori);
+        kedua.setBarcode("899000000001");
+        assertThrows(ValidationException.class, () -> barangService.simpan(admin, kedua, null));
+
+        Barang ketiga = new Barang("TST-BC-3", "Barang Barcode 3", 1_000, 2_000, 5, 1);
+        ketiga.setKategoriId(kategori);
+        long idKetiga = barangService.simpan(admin, ketiga, null);
+        Barang ubah = barangService.findById(idKetiga);
+        ubah.setBarcode("899000000001");
+        assertThrows(ValidationException.class, () -> barangService.simpan(admin, ubah, null));
+
+        Barang sendiri = barangService.findById(idPertama);
+        sendiri.setNama("Barang Barcode 1 Diperbarui");
+        assertEquals(idPertama, barangService.simpan(admin, sendiri, null));
+    }
+
+    @Test
+    void pemilikDapatMelihatRiwayatDanDetailKeuanganShift() {
+        payExam(120_000);
+        Shift open = shiftService.muatShiftBerjalan(kasir);
+        shiftService.tutupShift(kasir, 313_050, "tutup kas");
+
+        List<Shift> riwayat = shiftService.riwayatShift(owner, TimeUtil.today(), TimeUtil.today());
+        assertEquals(1, riwayat.size());
+        Shift detail = shiftService.detailShift(owner, open.getId());
+        assertEquals(113_050, detail.getTotalTunai());
+        assertEquals(313_050, detail.uangSeharusnya());
+        assertEquals(0, detail.getSelisih());
+        assertThrows(AccessDeniedException.class,
+                () -> shiftService.riwayatShift(kasir, TimeUtil.today(), TimeUtil.today()));
+    }
+
+    @Test
     void stokDicekUlangSaatPembayaran() {
         Transaksi t = examCart();
         barangService.sesuaikanStok(admin, beras.getId(), 0, "uji stok habis");
@@ -372,29 +416,53 @@ class CoreFlowTest {
     }
 
     @Test
-    void penerimaanSemuaRusakTidakMenambahStokDanTetapDapatDisetujui() {
+    void penerimaanSemuaRusakTidakMenambahStokDanMasukReturPemasok() {
         Pemasok supplier = barangService.pemasok().get(0);
         PesananPembelian po = procurementService.buatPesanan(admin, supplier.getId(),
                 List.of(new ProcurementService.OrderLine(beras.getId(), 2)));
         int stokAwal = barangService.findById(beras.getId()).getStok();
         PenerimaanBarang pb = procurementService.terimaBarang(admin, po.getId(), supplier.getId(), "F-102",
                 List.of(new ProcurementService.ReceiveLine(beras.getId(), 2, 0, 2, 60_000)), "rusak semua");
-        assertEquals(StatusPenerimaan.MENUNGGU, pb.getStatus());
-        procurementService.setujuiPenerimaan(owner, pb.getId());
+        assertEquals(StatusPenerimaan.DISETUJUI, pb.getStatus());
         assertEquals(stokAwal, barangService.findById(beras.getId()).getStok());
-        assertEquals(StatusPenerimaan.DISETUJUI,
-                procurementService.listPenerimaan().stream().filter(p -> p.getId() == pb.getId())
-                        .findFirst().orElseThrow().getStatus());
+
+        var retur = procurementService.listReturPemasok().stream()
+                .filter(r -> r.getPenerimaanId() == pb.getId()).toList();
+        assertEquals(1, retur.size());
+        assertEquals(2, retur.get(0).getQty());
+        assertEquals(StatusReturPemasok.MENUNGGU, retur.get(0).getStatus());
+
+        procurementService.terimaPengganti(admin, retur.get(0).getId());
+        assertEquals(stokAwal + 2, barangService.findById(beras.getId()).getStok());
+        assertEquals(StatusReturPemasok.DITERIMA,
+                procurementService.listReturPemasok().stream()
+                        .filter(r -> r.getId() == retur.get(0).getId()).findFirst().orElseThrow().getStatus());
     }
 
     @Test
-    void penerimaanTidakSesuaiMenungguPemilikDanBaruMenambahStokSetelahDisetujui() {
+    void penerimaanBarangRusakSebagianLangsungMasukReturDanStokBaikBertambah() {
+        Pemasok supplier = barangService.pemasok().get(0);
+        PesananPembelian po = procurementService.buatPesanan(admin, supplier.getId(),
+                List.of(new ProcurementService.OrderLine(beras.getId(), 3)));
+        int stokAwal = barangService.findById(beras.getId()).getStok();
+        PenerimaanBarang pb = procurementService.terimaBarang(admin, po.getId(), supplier.getId(), "F-103",
+                List.of(new ProcurementService.ReceiveLine(beras.getId(), 3, 2, 1, 60_000)), "sebagian rusak");
+        assertEquals(StatusPenerimaan.DISETUJUI, pb.getStatus());
+        assertEquals(stokAwal + 2, barangService.findById(beras.getId()).getStok());
+        var retur = procurementService.listReturPemasok().stream()
+                .filter(r -> r.getPenerimaanId() == pb.getId()).toList();
+        assertEquals(1, retur.size());
+        assertEquals(1, retur.get(0).getQty());
+    }
+
+    @Test
+    void penerimaanKurangQtyMenungguPemilikDanBaruMenambahStokSetelahDisetujui() {
         Pemasok supplier = barangService.pemasok().get(0);
         PesananPembelian po = procurementService.buatPesanan(admin, supplier.getId(),
                 List.of(new ProcurementService.OrderLine(beras.getId(), 3)));
         int stokAwal = barangService.findById(beras.getId()).getStok();
         PenerimaanBarang pb = procurementService.terimaBarang(admin, po.getId(), supplier.getId(), "F-101",
-                List.of(new ProcurementService.ReceiveLine(beras.getId(), 3, 2, 1, 60_000)), "kurang");
+                List.of(new ProcurementService.ReceiveLine(beras.getId(), 3, 2, 0, 60_000)), "kurang");
         assertEquals(StatusPenerimaan.MENUNGGU, pb.getStatus());
         assertEquals(stokAwal, barangService.findById(beras.getId()).getStok());
         procurementService.setujuiPenerimaan(owner, pb.getId());

@@ -65,6 +65,8 @@ public class BarangService {
         if (barang.getStok() < 0 || barang.getStokMinimum() < 0) {
             throw new ValidationException("Stok tidak boleh negatif.");
         }
+        String barcode = barang.getBarcode() == null ? null : barang.getBarcode().trim();
+        barang.setBarcode(barcode == null || barcode.isEmpty() ? null : barcode);
         barang.validasiHarga(session.getPengguna().getRole());
         boolean ownerBelowCost = session.getPengguna().getRole() == Role.PEMILIK
                 && barang.getHargaJual() < barang.getHargaBeli();
@@ -72,6 +74,11 @@ public class BarangService {
             throw new ValidationException("Harga jual di bawah harga beli wajib disertai alasan Pemilik.");
         }
         return db.inTransaction(connection -> {
+            if (barang.getBarcode() != null
+                    && repo.existsBarcode(connection, barang.getBarcode(), barang.getId())) {
+                throw new ValidationException("Barcode " + barang.getBarcode()
+                        + " sudah dipakai oleh barang lain. Setiap barcode harus unik.");
+            }
             long id;
             if (barang.getId() == 0) {
                 id = repo.insert(connection, barang);

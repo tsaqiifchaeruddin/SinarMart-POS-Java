@@ -5,12 +5,14 @@ import id.sinarmart.client.ui.Refreshable;
 import id.sinarmart.client.ui.Theme;
 import id.sinarmart.client.ui.Ui;
 import id.sinarmart.common.model.StatusPenerimaan;
+import id.sinarmart.common.model.StatusReturPemasok;
 import id.sinarmart.common.util.Money;
 import id.sinarmart.common.util.TimeUtil;
 import id.sinarmart.core.model.Barang;
 import id.sinarmart.core.model.DetailPenerimaan;
 import id.sinarmart.core.model.PenerimaanBarang;
 import id.sinarmart.core.model.PesananPembelian;
+import id.sinarmart.core.model.ReturPemasok;
 import id.sinarmart.core.model.Session;
 
 import javax.swing.BorderFactory;
@@ -34,16 +36,20 @@ public class PengadaanPanel extends JPanel implements Refreshable {
     private final DefaultTableModel pesananModel = Ui.model("Nomor", "Pemasok", "Tanggal", "Status", "Total");
     private final DefaultTableModel penerimaanModel = Ui.model("Nomor", "Pemasok", "Faktur", "Status", "Nilai", "Tanggal");
     private final DefaultTableModel pendingModel = Ui.model("Nomor", "Pemasok", "Faktur", "Status", "Nilai", "Tanggal");
+    private final DefaultTableModel returPemasokModel = Ui.model(
+            "Nomor", "Tanggal", "Pemasok", "Penerimaan", "Barang", "Qty", "Nilai", "Status", "Diterima oleh");
     private final DefaultTableModel bayarModel = Ui.model("Nomor", "Pemasok", "Faktur", "Status", "Nilai", "Tanggal");
     private final JTable lowStockTable = new JTable(lowStockModel);
     private final JTable pesananTable = new JTable(pesananModel);
     private final JTable penerimaanTable = new JTable(penerimaanModel);
     private final JTable pendingTable = new JTable(pendingModel);
+    private final JTable returPemasokTable = new JTable(returPemasokModel);
     private final JTable bayarTable = new JTable(bayarModel);
     private final List<Barang> lowStockData = new ArrayList<>();
     private final List<PesananPembelian> pesananData = new ArrayList<>();
     private final List<PenerimaanBarang> penerimaanData = new ArrayList<>();
     private final List<PenerimaanBarang> pendingData = new ArrayList<>();
+    private final List<ReturPemasok> returPemasokData = new ArrayList<>();
     private final List<PenerimaanBarang> bayarData = new ArrayList<>();
 
     public PengadaanPanel(AppContext ctx, Session session, boolean ownerMode) {
@@ -64,6 +70,7 @@ public class PengadaanPanel extends JPanel implements Refreshable {
         tabs.addTab("Stok Menipis", buildLowStockTab());
         tabs.addTab("Pesanan Pembelian", buildPesananTab());
         tabs.addTab("Penerimaan Barang", buildPenerimaanTab());
+        tabs.addTab("Retur ke Pemasok", buildReturPemasokTab());
         if (ownerMode) {
             tabs.addTab("Persetujuan", buildPendingTab());
         }
@@ -117,6 +124,28 @@ public class PengadaanPanel extends JPanel implements Refreshable {
         refresh.addActionListener(e -> refreshData());
         actions.add(terima);
         actions.add(refresh);
+        panel.add(actions, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel buildReturPemasokTab() {
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setOpaque(false);
+        Theme.styleTable(returPemasokTable);
+        Ui.formatColumns(returPemasokTable, 130, 110, 150, 120, 220, 50, 100, 90, 140);
+        panel.add(Theme.scroll(returPemasokTable), BorderLayout.CENTER);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        actions.setOpaque(false);
+        JButton terima = Theme.primary("Pengganti sudah diterima");
+        terima.addActionListener(e -> terimaPengganti());
+        JButton refresh = Theme.secondary("Muat ulang");
+        refresh.addActionListener(e -> refreshData());
+        actions.add(terima);
+        actions.add(refresh);
+        JLabel hint = new JLabel("Barang cacat tidak menambah stok. Stok bertambah setelah pengganti dari pemasok diterima.");
+        hint.setFont(Theme.FONT_SMALL);
+        hint.setForeground(Theme.MUTED);
+        actions.add(hint);
         panel.add(actions, BorderLayout.SOUTH);
         return panel;
     }
@@ -202,7 +231,8 @@ public class PengadaanPanel extends JPanel implements Refreshable {
         if (pb == null) {
             return;
         }
-        if (!Ui.konfirmasi(this, "Setujui penerimaan " + pb.getNomor() + "? Stok barang baik akan ditambahkan.")) {
+        if (!Ui.konfirmasi(this, "Setujui penerimaan " + pb.getNomor()
+                + "? Stok barang baik akan ditambahkan dan barang rusak masuk daftar retur pemasok.")) {
             return;
         }
         try {
@@ -223,6 +253,36 @@ public class PengadaanPanel extends JPanel implements Refreshable {
         }
         try {
             ctx.procurementService.tolakPenerimaan(session, pb.getId());
+            refreshData();
+        } catch (RuntimeException e) {
+            Ui.exception(this, e);
+        }
+    }
+
+    private ReturPemasok dipilihReturPemasok() {
+        int row = returPemasokTable.getSelectedRow();
+        if (row < 0 || row >= returPemasokData.size()) {
+            Ui.error(this, "Pilih retur ke pemasok terlebih dahulu.");
+            return null;
+        }
+        return returPemasokData.get(row);
+    }
+
+    private void terimaPengganti() {
+        ReturPemasok retur = dipilihReturPemasok();
+        if (retur == null) {
+            return;
+        }
+        if (retur.getStatus() == StatusReturPemasok.DITERIMA) {
+            Ui.error(this, "Retur ini sudah diterima.");
+            return;
+        }
+        if (!Ui.konfirmasi(this, "Tandai pengganti " + retur.getNamaBarang() + " x" + retur.getQty()
+                + " sudah diterima dari pemasok? Stok akan bertambah.")) {
+            return;
+        }
+        try {
+            ctx.procurementService.terimaPengganti(session, retur.getId());
             refreshData();
         } catch (RuntimeException e) {
             Ui.exception(this, e);
@@ -262,6 +322,23 @@ public class PengadaanPanel extends JPanel implements Refreshable {
                 pendingModel.addRow(row(pb));
             }
 
+            returPemasokData.clear();
+            returPemasokData.addAll(ctx.procurementService.listReturPemasok());
+            returPemasokModel.setRowCount(0);
+            for (ReturPemasok r : returPemasokData) {
+                returPemasokModel.addRow(new Object[]{
+                        r.getNomor(),
+                        TimeUtil.formatDateTime(r.getWaktu()),
+                        r.getPemasokNama(),
+                        r.getPenerimaanNomor(),
+                        r.getNamaBarang(),
+                        r.getQty(),
+                        Money.rupiah(r.getNilai()),
+                        r.getStatus().name(),
+                        r.getDiterimaOleh() == null ? "-" : r.getDiterimaOleh()
+                });
+            }
+
             bayarData.clear();
             for (PenerimaanBarang pb : penerimaanData) {
                 if (pb.getStatus() == StatusPenerimaan.DISETUJUI) {
@@ -280,7 +357,7 @@ public class PengadaanPanel extends JPanel implements Refreshable {
     private Object[] row(PenerimaanBarang pb) {
         long nilai = 0;
         for (DetailPenerimaan d : pb.getDetails()) {
-            nilai += d.getHargaBeli() * d.getQtyBaik();
+            nilai += d.getHargaBeli() * d.getQtyDiterima();
         }
         return new Object[]{pb.getNomor(), pb.getPemasokNama(), pb.getFaktur(),
                 pb.getStatus().name(), Money.rupiah(nilai), TimeUtil.formatDateTime(pb.getTanggal())};

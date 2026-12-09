@@ -2,6 +2,7 @@ package id.sinarmart.core.repo;
 
 import id.sinarmart.common.model.StatusPenerimaan;
 import id.sinarmart.common.model.StatusPesanan;
+import id.sinarmart.common.model.StatusReturPemasok;
 import id.sinarmart.common.model.TipePembayaranPemasok;
 import id.sinarmart.common.util.TimeUtil;
 import id.sinarmart.core.model.DetailPenerimaan;
@@ -9,6 +10,7 @@ import id.sinarmart.core.model.DetailPesanan;
 import id.sinarmart.core.model.PembayaranPemasok;
 import id.sinarmart.core.model.PenerimaanBarang;
 import id.sinarmart.core.model.PesananPembelian;
+import id.sinarmart.core.model.ReturPemasok;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -28,6 +30,10 @@ public class ProcurementRepository {
 
     public long nextPenerimaan(Connection connection, LocalDate date) throws SQLException {
         return next(connection, "RCV-" + TimeUtil.TOKEN_DATE.format(date));
+    }
+
+    public long nextReturPemasok(Connection connection, LocalDate date) throws SQLException {
+        return next(connection, "RTP-" + TimeUtil.TOKEN_DATE.format(date));
     }
 
     private long next(Connection connection, String key) throws SQLException {
@@ -122,7 +128,8 @@ public class ProcurementRepository {
         }
         for (DetailPenerimaan d : pb.getDetails()) {
             try (PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO detail_penerimaan(penerimaan_id,barang_id,kode_barang,nama_barang,qty_faktur,qty_baik,qty_rusak,harga_beli) VALUES(?,?,?,?,?,?,?,?)")) {
+                    "INSERT INTO detail_penerimaan(penerimaan_id,barang_id,kode_barang,nama_barang,qty_faktur,qty_baik,qty_rusak,qty_diganti,harga_beli) VALUES(?,?,?,?,?,?,?,?,?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
                 ps.setLong(1, pb.getId());
                 ps.setLong(2, d.getBarangId());
                 ps.setString(3, d.getKodeBarang());
@@ -130,8 +137,13 @@ public class ProcurementRepository {
                 ps.setInt(5, d.getQtyFaktur());
                 ps.setInt(6, d.getQtyBaik());
                 ps.setInt(7, d.getQtyRusak());
-                ps.setLong(8, d.getHargaBeli());
+                ps.setInt(8, d.getQtyDiganti());
+                ps.setLong(9, d.getHargaBeli());
                 ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    d.setId(keys.getLong(1));
+                }
             }
         }
         return pb.getId();
@@ -207,6 +219,106 @@ public class ProcurementRepository {
         }
     }
 
+    public long insertReturPemasok(Connection connection, ReturPemasok retur) throws SQLException {
+        String sql = "INSERT INTO retur_pemasok(nomor,penerimaan_id,detail_penerimaan_id,pemasok_id,barang_id,"
+                + "kode_barang,nama_barang,qty,harga_beli,status,alasan,waktu,catatan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, retur.getNomor());
+            ps.setLong(2, retur.getPenerimaanId());
+            ps.setLong(3, retur.getDetailPenerimaanId());
+            ps.setLong(4, retur.getPemasokId());
+            ps.setLong(5, retur.getBarangId());
+            ps.setString(6, retur.getKodeBarang());
+            ps.setString(7, retur.getNamaBarang());
+            ps.setInt(8, retur.getQty());
+            ps.setLong(9, retur.getHargaBeli());
+            ps.setString(10, retur.getStatus().name());
+            ps.setString(11, retur.getAlasan());
+            ps.setString(12, TimeUtil.formatIso(retur.getWaktu()));
+            ps.setString(13, retur.getCatatan());
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                retur.setId(keys.getLong(1));
+            }
+        }
+        return retur.getId();
+    }
+
+    public List<ReturPemasok> listReturPemasok(Connection connection, String status) throws SQLException {
+        List<ReturPemasok> list = new ArrayList<>();
+        String sql = "SELECT r.*, p.nomor AS penerimaan_nomor, s.nama AS pemasok_nama "
+                + "FROM retur_pemasok r JOIN penerimaan_barang p ON p.id=r.penerimaan_id "
+                + "JOIN pemasok s ON s.id=r.pemasok_id "
+                + (status == null ? "" : "WHERE r.status=? ") + "ORDER BY r.id DESC";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            if (status != null) {
+                ps.setString(1, status);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapReturPemasok(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    public Optional<ReturPemasok> findReturPemasok(Connection connection, long id) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT r.*, p.nomor AS penerimaan_nomor, s.nama AS pemasok_nama "
+                        + "FROM retur_pemasok r JOIN penerimaan_barang p ON p.id=r.penerimaan_id "
+                        + "JOIN pemasok s ON s.id=r.pemasok_id WHERE r.id=?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapReturPemasok(rs)) : Optional.empty();
+            }
+        }
+    }
+
+    public void tandaiReturPemasokDiterima(Connection connection, long id, String oleh) throws SQLException {
+        String sql = "UPDATE retur_pemasok SET status=?, diterima_oleh=?, waktu_diterima=? WHERE id=?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, StatusReturPemasok.DITERIMA.name());
+            ps.setString(2, oleh);
+            ps.setString(3, TimeUtil.formatIso(TimeUtil.now()));
+            ps.setLong(4, id);
+            ps.executeUpdate();
+        }
+    }
+
+    public void tambahQtyDiganti(Connection connection, long detailPenerimaanId, int qty) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE detail_penerimaan SET qty_diganti=qty_diganti+? WHERE id=?")) {
+            ps.setInt(1, qty);
+            ps.setLong(2, detailPenerimaanId);
+            ps.executeUpdate();
+        }
+    }
+
+    private ReturPemasok mapReturPemasok(ResultSet rs) throws SQLException {
+        ReturPemasok r = new ReturPemasok();
+        r.setId(rs.getLong("id"));
+        r.setNomor(rs.getString("nomor"));
+        r.setPenerimaanId(rs.getLong("penerimaan_id"));
+        r.setPenerimaanNomor(rs.getString("penerimaan_nomor"));
+        r.setDetailPenerimaanId(rs.getLong("detail_penerimaan_id"));
+        r.setPemasokId(rs.getLong("pemasok_id"));
+        r.setPemasokNama(rs.getString("pemasok_nama"));
+        r.setBarangId(rs.getLong("barang_id"));
+        r.setKodeBarang(rs.getString("kode_barang"));
+        r.setNamaBarang(rs.getString("nama_barang"));
+        r.setQty(rs.getInt("qty"));
+        r.setHargaBeli(rs.getLong("harga_beli"));
+        r.setStatus(StatusReturPemasok.valueOf(rs.getString("status")));
+        r.setAlasan(rs.getString("alasan"));
+        r.setWaktu(TimeUtil.parseIso(rs.getString("waktu")));
+        r.setDiterimaOleh(rs.getString("diterima_oleh"));
+        r.setWaktuDiterima(TimeUtil.parseIso(rs.getString("waktu_diterima")));
+        r.setCatatan(rs.getString("catatan"));
+        return r;
+    }
+
     private PesananPembelian mapPesanan(ResultSet rs) throws SQLException {
         PesananPembelian po = new PesananPembelian();
         po.setId(rs.getLong("id"));
@@ -269,6 +381,7 @@ public class ProcurementRepository {
                     d.setQtyFaktur(rs.getInt("qty_faktur"));
                     d.setQtyBaik(rs.getInt("qty_baik"));
                     d.setQtyRusak(rs.getInt("qty_rusak"));
+                    d.setQtyDiganti(rs.getInt("qty_diganti"));
                     d.setHargaBeli(rs.getLong("harga_beli"));
                     pb.getDetails().add(d);
                 }

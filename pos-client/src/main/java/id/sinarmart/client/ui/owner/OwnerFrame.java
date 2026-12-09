@@ -25,6 +25,7 @@ public class OwnerFrame extends RoleFrame {
         addMenu("pengadaan", "  Pengadaan", new PengadaanPanel(ctx, session, true));
         addMenu("retur", "  Persetujuan Retur", new ReturApprovalPanel(ctx, session));
         addMenu("laporan", "  Laporan", new LaporanPanel(ctx));
+        addMenu("shift", "  Riwayat Shift", new RiwayatShiftPanel(ctx, session));
         addMenu("pengguna", "  Pengguna", new PenggunaPanel(ctx, session));
         addMenu("pengaturan", "  Pengaturan", new PengaturanPanel(ctx, session));
         addMenu("audit", "  Audit Log", new AuditPanel(ctx));

@@ -5,6 +5,7 @@ import id.sinarmart.common.error.ValidationException;
 import id.sinarmart.common.model.Role;
 import id.sinarmart.common.model.StatusPenerimaan;
 import id.sinarmart.common.model.StatusPesanan;
+import id.sinarmart.common.model.StatusReturPemasok;
 import id.sinarmart.common.model.TipePembayaranPemasok;
 import id.sinarmart.common.util.Money;
 import id.sinarmart.common.util.TimeUtil;
@@ -15,6 +16,7 @@ import id.sinarmart.core.model.DetailPesanan;
 import id.sinarmart.core.model.PembayaranPemasok;
 import id.sinarmart.core.model.PenerimaanBarang;
 import id.sinarmart.core.model.PesananPembelian;
+import id.sinarmart.core.model.ReturPemasok;
 import id.sinarmart.core.model.Session;
 import id.sinarmart.core.repo.AuditRepository;
 import id.sinarmart.core.repo.BarangRepository;
@@ -99,7 +101,8 @@ public class ProcurementService {
             pb.setFaktur(faktur);
             pb.setTanggal(TimeUtil.now());
             pb.setCatatan(catatan);
-            boolean mismatch = false;
+            boolean menungguPersetujuan = false;
+            int totalRusak = 0;
             for (ReceiveLine line : lines) {
                 if (line.qtyFaktur() <= 0 || line.qtyBaik() < 0 || line.qtyRusak() < 0) {
                     throw new ValidationException("Qty faktur harus lebih dari 0 dan qty baik/rusak tidak boleh negatif.");
@@ -116,13 +119,17 @@ public class ProcurementService {
                 d.setQtyFaktur(line.qtyFaktur());
                 d.setQtyBaik(line.qtyBaik());
                 d.setQtyRusak(line.qtyRusak());
+                d.setQtyDiganti(0);
                 d.setHargaBeli(line.hargaBeli());
                 pb.getDetails().add(d);
-                if (line.qtyBaik() != line.qtyFaktur() || line.qtyRusak() > 0) {
-                    mismatch = true;
+                totalRusak += line.qtyRusak();
+                // Barang rusak tidak dianggap selisih bila jumlah baik + rusak tetap sama
+                // dengan faktur. Yang menunggu Pemilik hanya kekurangan qty.
+                if (line.qtyBaik() + line.qtyRusak() != line.qtyFaktur()) {
+                    menungguPersetujuan = true;
                 }
             }
-            if (mismatch) {
+            if (menungguPersetujuan) {
                 pb.setStatus(StatusPenerimaan.MENUNGGU);
             } else {
                 pb.setStatus(StatusPenerimaan.DISETUJUI);
@@ -130,7 +137,9 @@ public class ProcurementService {
                 pb.setWaktuApprove(TimeUtil.now());
             }
             procurementRepo.insertPenerimaan(connection, pb);
-            if (!mismatch) {
+
+            // Barang baik langsung masuk stok; barang rusak masuk daftar retur pemasok.
+            if (!menungguPersetujuan) {
                 tambahStok(connection, pb, pb.getDisetujuiOleh());
                 if (pesananId > 0) {
                     procurementRepo.updatePesananStatus(connection, pesananId, StatusPesanan.SELESAI);
@@ -138,8 +147,17 @@ public class ProcurementService {
             } else if (pesananId > 0) {
                 procurementRepo.updatePesananStatus(connection, pesananId, StatusPesanan.DITERIMA_SEBAGIAN);
             }
+            if (totalRusak > 0 && !menungguPersetujuan) {
+                for (DetailPenerimaan d : pb.getDetails()) {
+                    if (d.getQtyRusak() > 0) {
+                        buatReturPemasok(connection, pb, d);
+                    }
+                }
+            }
             auditRepo.log(connection, session.getPengguna().getNama(), "TERIMA_BARANG",
-                    pb.getNomor() + " faktur " + faktur + (mismatch ? " (menunggu persetujuan Pemilik)" : ""));
+                    pb.getNomor() + " faktur " + faktur
+                            + (menungguPersetujuan ? " (menunggu persetujuan Pemilik)" : "")
+                            + (totalRusak > 0 ? " retur pemasok " + totalRusak + " unit" : ""));
             return pb;
         });
     }
@@ -153,6 +171,11 @@ public class ProcurementService {
                 throw new ValidationException("Penerimaan ini sudah diproses.");
             }
             tambahStok(connection, pb, session.getPengguna().getNama());
+            for (DetailPenerimaan d : pb.getDetails()) {
+                if (d.getQtyRusak() > 0) {
+                    buatReturPemasok(connection, pb, d);
+                }
+            }
             procurementRepo.updatePenerimaanStatus(connection, pb.getId(), StatusPenerimaan.DISETUJUI,
                     session.getPengguna().getNama());
             if (pb.getPesananId() > 0) {
@@ -217,6 +240,57 @@ public class ProcurementService {
 
     public List<PenerimaanBarang> listPenerimaanPending() {
         return db.read(connection -> procurementRepo.listPenerimaan(connection, "MENUNGGU"));
+    }
+
+    public List<ReturPemasok> listReturPemasok() {
+        return db.read(connection -> procurementRepo.listReturPemasok(connection, null));
+    }
+
+    /**
+     * Admin gudang mencatat bahwa barang pengganti dari pemasok sudah diterima.
+     * Stok baru bertambah pada langkah ini, bukan saat barang cacat pertama kali diterima.
+     */
+    public void terimaPengganti(Session session, long returPemasokId) {
+        auth.require(session, Role.ADMIN_GUDANG, Role.PEMILIK);
+        db.inTransaction(connection -> {
+            ReturPemasok retur = procurementRepo.findReturPemasok(connection, returPemasokId)
+                    .orElseThrow(() -> new NotFoundException("Retur ke pemasok tidak ditemukan."));
+            if (retur.getStatus() != StatusReturPemasok.MENUNGGU) {
+                throw new ValidationException("Retur ke pemasok ini sudah diterima.");
+            }
+            Barang barang = barangRepo.findById(connection, retur.getBarangId())
+                    .orElseThrow(() -> new NotFoundException("Barang retur pemasok tidak ditemukan."));
+            int stokLama = barang.getStok();
+            barang.tambahStok(retur.getQty());
+            barangRepo.updateStok(connection, barang.getId(), barang.getStok());
+            barangRepo.logPenyesuaian(connection, barang.getId(), stokLama, barang.getStok(),
+                    "Barang pengganti retur pemasok " + retur.getNomor(), session.getPengguna().getNama());
+            procurementRepo.tambahQtyDiganti(connection, retur.getDetailPenerimaanId(), retur.getQty());
+            procurementRepo.tandaiReturPemasokDiterima(connection, retur.getId(), session.getPengguna().getNama());
+            auditRepo.log(connection, session.getPengguna().getNama(), "TERIMA_RETUR_PEMASOK",
+                    retur.getNomor() + " " + retur.getNamaBarang() + " x" + retur.getQty()
+                            + " masuk stok");
+            return null;
+        });
+    }
+
+    private void buatReturPemasok(java.sql.Connection connection, PenerimaanBarang pb, DetailPenerimaan d)
+            throws Exception {
+        ReturPemasok retur = new ReturPemasok();
+        LocalDate today = LocalDate.now(TimeUtil.ZONE);
+        retur.setNomor(Ids.returPemasok(today, procurementRepo.nextReturPemasok(connection, today)));
+        retur.setPenerimaanId(pb.getId());
+        retur.setDetailPenerimaanId(d.getId());
+        retur.setPemasokId(pb.getPemasokId());
+        retur.setBarangId(d.getBarangId());
+        retur.setKodeBarang(d.getKodeBarang());
+        retur.setNamaBarang(d.getNamaBarang());
+        retur.setQty(d.getQtyRusak());
+        retur.setHargaBeli(d.getHargaBeli());
+        retur.setStatus(StatusReturPemasok.MENUNGGU);
+        retur.setAlasan("Barang cacat pada penerimaan " + pb.getNomor());
+        retur.setWaktu(TimeUtil.now());
+        procurementRepo.insertReturPemasok(connection, retur);
     }
 
     private void tambahStok(java.sql.Connection connection, PenerimaanBarang pb, String oleh) throws Exception {

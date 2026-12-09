@@ -1,4 +1,4 @@
-# Sinar Mart POS
+# Sinar Mart POS 1.1
 
 Aplikasi Point of Sale (POS) desktop untuk **Toko Sinar Mart** menggunakan **Java 21 + Java Swing**.
 Proyek dibuat untuk kebutuhan SAS Pemrograman Berbasis Teks dan Grafis (PBTG) dengan arsitektur
@@ -9,6 +9,10 @@ Proyek dibuat untuk kebutuhan SAS Pemrograman Berbasis Teks dan Grafis (PBTG) de
 - Login terpisah untuk tiga aktor: **Pemilik**, **Kasir**, dan **Admin Gudang**.
 - Password disimpan sebagai hash **PBKDF2** (bukan teks biasa).
 - Master barang, kategori, pemasok, stok minimum, dan status peringatan stok per barang.
+- Barcode barang unik: satu barcode tidak boleh dipakai oleh lebih dari satu barang; barcode kosong tetap diperbolehkan.
+- Khusus Pemilik:
+  - mengubah harga beli dan harga jual langsung dari menu Master Barang melalui tombol **Ubah Harga**;
+  - melihat riwayat shift semua kasir beserta rincian tunai, non-tunai, refund, ambil/setor kas, uang seharusnya, uang fisik, selisih, dan mutasi kas.
 - Transaksi POS:
   - keranjang belanja, pembayaran tunai/QRIS/transfer;
   - diskon otomatis 5% untuk subtotal di atas Rp100.000;
@@ -42,7 +46,10 @@ Proyek dibuat untuk kebutuhan SAS Pemrograman Berbasis Teks dan Grafis (PBTG) de
   - daftar stok menipis;
   - pesanan pembelian ke pemasok;
   - penerimaan barang dengan qty faktur, qty baik, dan qty rusak;
-  - penerimaan yang tidak sesuai faktur menunggu persetujuan Pemilik;
+  - barang baik langsung menambah stok;
+  - barang rusak tidak menambah stok, tetapi masuk daftar **Retur ke Pemasok**;
+  - Admin Gudang menandai barang pengganti sudah diterima, baru stok bertambah;
+  - penerimaan yang qty-nya kurang dari faktur menunggu persetujuan Pemilik;
   - pembayaran pemasok tunai atau utang dengan jatuh tempo.
 - Sinkronisasi:
   - outbox lokal di SQLite + mirror JSON;
@@ -95,9 +102,10 @@ Menjalankan pengujian saja:
 mvn test
 ```
 
-Pengujian mencakup 20 skenario bisnis inti (diskon, stok, pembayaran, shift, retur,
-idempotensi nomor transaksi, pajak, harga, pengadaan) dan 3 pengujian API server
-(idempotensi, kehilangan respons, API key).
+Pengujian mencakup 23 skenario bisnis inti (diskon, stok, pembayaran, shift, retur,
+retur pemasok, idempotensi nomor transaksi, pajak, harga, barcode unik, riwayat shift,
+pengadaan), 3 pengujian API server (idempotensi, kehilangan respons, API key), dan
+1 pengujian konstruksi panel client.
 
 ## Menjalankan Aplikasi
 
@@ -173,8 +181,11 @@ pengaturan pajak awal **0%**.
    `-Rp5.000` (sesuai skenario bukti LKPD).
 6. Login **Pemilik**, buka **Persetujuan Retur**, buat retur dari transaksi tadi melalui
    akun kasir, lalu setujui. Stok barang baik bertambah; transaksi asli tetap LUNAS.
-7. Login **Admin Gudang**, buka **Pengadaan**, buat pesanan pembelian, terima barang.
-   Jika qty baik/rusak tidak sesuai faktur, penerimaan menunggu persetujuan Pemilik.
+7. Login **Admin Gudang**, buka **Pengadaan**, buat pesanan pembelian, lalu terima barang.
+   Barang baik langsung masuk stok; barang rusak masuk tab **Retur ke Pemasok** dan tidak
+   menambah stok. Jika qty yang diterima kurang dari faktur, penerimaan menunggu persetujuan Pemilik.
+8. Masih sebagai Admin Gudang, buka tab **Retur ke Pemasok**, pilih barang cacat, lalu klik
+   **Pengganti sudah diterima**. Stok baru bertambah setelah barang pengganti dari pemasok diterima.
 
 ## Sinkronisasi dan Idempotensi
 
